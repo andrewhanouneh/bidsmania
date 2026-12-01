@@ -3632,7 +3632,7 @@ function buyoutRegister(id) {
   });
   $("#exportBuyout").onclick=()=>download("BidsMania-"+f.label+"-private-buyout.csv",[
     ["Bid revision","Trade","Vendor","Quote revision","Frozen quote USD","Committed USD","Savings USD","Status","Agreement reference"],
-    ...rows.map(({q,e})=>[f.label,q.trade,q.vendor,q.rev,(q.price/100).toFixed(2),e&&!e.void?(e.amount/100).toFixed(2):"",e&&!e.void?((q.price-e.amount)/100).toFixed(2):"",status(q,e),e?.reference||""]),
+    ...rows.map(({q,e})=>[f.label,q.trade,q.vendor,q.rev,(q.price/100).toFixed(2),e&&!e.void?(e.amount/100).toFixed(2):"",e&&!e.void?(q.price-e.amount)/100:"",status(q,e),e?.reference||""]),
     [],["Entry history","Timestamp","Vendor","Action","Amount USD","Reference","Decision"],
     ...entries.map(e=>[f.label,e.time,f.result.quotes.find(q=>q.id===e.quote).vendor,e.void?"Void":"Commit",(e.amount/100).toFixed(2),e.reference,e.note])]);
 }
