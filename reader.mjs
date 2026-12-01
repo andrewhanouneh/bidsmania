@@ -32,7 +32,7 @@ function nativeLines(items) {
   }
   return lines;
 }
-export async function readAddendum(blob, progress, stillOpen) {
+export async function readAddendum(blob, progress, stillOpen, keepLines=false) {
   const loading = pdfjs.getDocument({data:new Uint8Array(await blob.arrayBuffer()),isEvalSupported:false,
     useSystemFonts:true,cMapUrl:asset("cmaps/"),cMapPacked:true,standardFontDataUrl:asset("standard_fonts/"),wasmUrl:asset("wasm/")});
   const locked = new Promise((_,reject) => { loading.onPassword = () => reject(Error("Unlock the PDF and attach a readable copy.")); });
@@ -67,7 +67,7 @@ export async function readAddendum(blob, progress, stillOpen) {
         }
         canvas.width=canvas.height=0;
       }
-      pages.push({number,method,passages:paragraphs(lines)});
+      pages.push({number,method,passages:keepLines?lines.map(l=>l.text):paragraphs(lines)});
       page.cleanup();
     }
     return pages;
