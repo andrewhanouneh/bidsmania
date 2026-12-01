@@ -1,6 +1,38 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Construction estimating, addendum review, subcontractor quote comparison, and bid approval in BidsMania."><link rel="canonical" href="https://bidsmania.com/"><link rel="icon" href="/brand/mascot.webp"><link rel="stylesheet" href="/brand/site.css"><title>BidsMania · Construction estimating and bid review</title><script>if(["#review","#estimate","#versions","#bidday"].includes(location.hash)||new URLSearchParams(location.search).has("example")){let prior=false;try{prior=Object.keys(localStorage).some(k=>k.startsWith("bidsmania-project-")||k==="bidsmania-hilliard-versions-1"||k==="bidlens-hilliard-workspace-1")}catch{}location.replace((prior?"/workspace/":"https://app.bidsmania.com/estimate/")+location.search+location.hash)}</script></head><body>
-<header><a href="/" class="brand"><img src="/brand/mascot.webp" alt="">BidsMania</a><nav><a href="#workflow">How it works</a><a class="open" href="https://app.bidsmania.com/">Open app</a></nav></header>
-<main><section class="intro"><div class="pitch"><h1>Know what changed in your bid.</h1><p>Follow a change on the drawings through subcontractor quotes, your final price, and the cost of doing the work.</p><div class="links"><a class="primary" href="https://app.bidsmania.com/estimate/?example=new-london">Try a sample bid</a><a class="secondary" href="https://app.bidsmania.com/team/">Open Team Bidroom</a></div><small>The sample opens without an account.</small></div>
-<figure><div class="plan"><span>Thorpe Lane</span><strong>Retaining wall</strong></div><figcaption><span>Bid schedule · Item 9</span><div class="comparison"><div><small>Original form</small><b>119 <i>LF</i></b></div><span aria-label="changed to">→</span><div><small>Revised schedule</small><b>9 <i>CY</i></b></div></div><p>The city changed the pricing unit from length to volume. Both subcontractor rates need another look.</p><a href="https://www.sanmarcostx.gov/DocumentCenter/View/45564#page=92">Original form, p. 92</a> · <a href="https://www.sanmarcostx.gov/DocumentCenter/View/45961#page=1">Revised schedule, p. 1</a></figcaption></figure></section>
-<section id="workflow"><h2>From drawing to agreed price</h2><div class="steps"><article><h3>Check the quantities</h3><p>Open the page and drawing location behind an estimate line. Keep the unit and your assumptions with it.</p></article><article><h3>Compare the offers</h3><p>Choose the subcontractor for each item. See how a late quote changes the total before an approver freezes the bid.</p></article><article><h3>Track what you spend</h3><p>Record what you agreed to pay, add approved changes, and see the margin left on the job.</p></article></div></section></main>
-<footer><b>BidsMania</b><a href="https://app.bidsmania.com/">Open workspace</a><a href="/workspace/">Recover earlier browser projects</a></footer></body></html>
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5efdf"><meta name="description" content="Trace a construction addendum from drawing to signed bid. Compare quantities, supplier rates and approved prices in BidsMania.">
+<link rel="canonical" href="https://bidsmania.com/"><link rel="icon" href="/brand/mascot.webp">
+<link rel="preload" href="/brand/barlow-condensed-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/brand/site.css"><title>BidsMania · Construction estimating and bid review</title>
+<script>if(["#review","#estimate","#versions","#bidday"].includes(location.hash)||new URLSearchParams(location.search).has("example")){let prior=false;try{prior=Object.keys(localStorage).some(k=>k.startsWith("bidsmania-project-")||k==="bidsmania-hilliard-versions-1"||k==="bidlens-hilliard-workspace-1")}catch{}location.replace((prior?"/workspace/":"https://app.bidsmania.com/estimate/")+location.search+location.hash)}</script>
+</head><body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast wrap">
+<a class="wordmark" href="/" aria-label="BidsMania home"><img src="/brand/mascot.webp" alt="" width="47" height="47">BidsMania</a>
+<span class="discipline">Construction estimating</span>
+<nav aria-label="Main navigation"><a class="field-nav" href="#field-example">Field example</a><a class="black-link" href="https://app.bidsmania.com/">Open app <span aria-hidden="true">↗</span></a></nav></header>
+<main id="main"><section class="hero wrap" aria-labelledby="headline">
+<div class="hero-art"><img src="/brand/wall-plate.webp" fetchpriority="high" width="1536" height="1024" alt="Illustration of a concrete retaining wall with exposed rebar, marked in red pencil.">
+<div class="markup" aria-hidden="true"><small>Item W9 ∕ Add. 02</small><del>119 LF</del><b>9 CY</b></div></div>
+<div class="hero-copy"><p class="folio">Thorpe Lane <span>/</span> San Marcos, TX</p>
+<h1 id="headline">One wall.<br>Two units.<br><em>A different bid.</em></h1>
+<p class="intro">A redline on a drawing can change the price of a job. Follow one through BidsMania, from the revised wall quantity to the signed bid.</p>
+<a class="black-link hero-action" href="#field-example">Inspect the bid change <span aria-hidden="true">↓</span></a></div></section>
+<div class="caption wrap"><span>Fig. 01 <i>/</i> Retaining wall</span><span>Field illustration</span></div>
+<section id="field-example" class="ledger wrap" aria-labelledby="ledger-title">
+<div class="ledger-head"><div><p class="folio">Bid comparison <span>/</span> Selected scopes</p><h2 id="ledger-title">The change sheet.</h2></div><p class="ref">Thorpe Lane <br>Item W9 · Addendum 2</p></div>
+<p class="ledger-intro">The original form measured length. The revised schedule measured volume. The estimator needed a fresh quote per cubic yard.</p>
+<div class="sheet"><table><caption class="sr">Original and revised bids for the Thorpe Lane practice estimate</caption><thead><tr><th scope="col">Bid item</th><th scope="col">Original</th><th scope="col">Revised</th></tr></thead>
+<tbody><tr><th scope="row">Wall quantity</th><td>119 linear feet</td><td>9 cubic yards</td></tr>
+<tr><th scope="row">Quoted rate</th><td>$85.00 / LF</td><td>$945.25 / CY</td></tr>
+<tr><th scope="row">Retaining wall</th><td>$10,115.00</td><td>$8,507.25</td></tr></tbody>
+<tfoot><tr><th scope="row">Owner price</th><td>$11,700.15</td><td>$10,012.01</td></tr></tfoot></table>
+<details><summary>How the owner price adds up</summary><p>Striping carries $272.00 and sod carries $756.00 in both bids. Together with the revised wall, the job costs $9,535.25. A 5% markup adds $476.76. The revised owner price is $1,688.14 lower.</p></details></div>
+<div class="sources"><span>City quantities · Illustrative prices</span><div><a href="https://www.sanmarcostx.gov/DocumentCenter/View/45564#page=92">Original form, p. 92 ↗</a><a href="https://www.sanmarcostx.gov/DocumentCenter/View/45961#page=1">Revised schedule, p. 1 ↗</a></div></div>
+</section><section class="workspaces"><div class="wrap workspace-grid"><h2>Open a bid.</h2><div class="workspace-links">
+<a href="https://app.bidsmania.com/estimate/?example=new-london"><div><strong>Try the New London estimate</strong><small>Explore a sample bid without an account.</small></div><span aria-hidden="true">↗</span></a>
+<a href="https://app.bidsmania.com/team/"><div><strong>Enter Team Bidroom</strong><small>Price a project with your team and send it for approval.</small></div><span aria-hidden="true">↗</span></a>
+</div></div></section></main>
+<footer class="wrap"><b>BidsMania</b><a href="/workspace/">Recover earlier browser projects</a></footer>
+</body></html>
