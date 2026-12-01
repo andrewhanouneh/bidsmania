@@ -3372,7 +3372,7 @@ function renderBidDay() {
   const selection=s?'<div class="day-toolbar"><label>Working scenario <select id="awardScenario">'+options+'</select></label>'+dayButton("Edit awards & pricing","data-edit-scenario",s.id,"primary")+'</div>':"";
   const issues=active?.issues.length?'<div class="day-issues"><b>Resolve before freezing</b><ul>'+active.issues.map(i=>'<li>'+esc(i)+'</li>').join("")+'</ul></div>':"";
   const snapshots=day.frozen.map(f=>[esc(f.label),esc(f.time.slice(0,10)),money(f.publicPart.base),
-    dayButton("Owner proposal","data-owner",f.id)+" "+dayButton("Private reconciliation","data-internal",f.id)]);
+    dayButton("Owner proposal","data-owner",f.id)+" "+dayButton("Private reconciliation","data-internal",f.id)+" "+dayButton("Subcontract buyout","data-buyout",f.id)]);
 
   $("#surface").innerHTML=h+demo+'<section class="panel day-panel"><div class="day-toolbar"><h3>Quote book</h3>'+dayButton("Add quote","data-new-quote")+'</div>'+quotes+'</section>'+
     '<section class="panel day-panel"><div class="day-toolbar"><h3>Award scenarios</h3>'+dayButton("New scenario","data-new-scenario")+'</div>'+compare+selection+issues+
@@ -3385,6 +3385,7 @@ function renderBidDay() {
   hook("[data-new-quote]",()=>quoteEditor());hook("[data-quote]",el=>showQuote(el.dataset.quote));
   hook("[data-new-scenario]",()=>scenarioEditor(null));hook("[data-edit-scenario]",()=>scenarioEditor(s));
   hook("[data-rules]",()=>rulesEditor());hook("#freezeDay",()=>freezeForm(s));
+  hook("[data-buyout]",el=>buyoutRegister(el.dataset.buyout));
   hook("[data-owner]",el=>exportFrozen(el.dataset.owner,false));hook("[data-internal]",el=>exportFrozen(el.dataset.internal,true));
   if(s) $("#awardScenario").onchange=e=>{day.selected=e.target.value;save("Scenario selected");};
 }
@@ -3586,6 +3587,8 @@ function validateBidDay(day,versions,fail) {
     unique(s.carries,"line")&&all(s.carries,c=>["estimate","allowance"].includes(c.kind))&&[s.adjust,s.alternate,s.bps].every(int)&&s.bps>=0&&s.bps<=10000;
   if(!day||!docs(day.issued)||!unique(day.rules,"line")||!all(day.rules,rule)||!logs(day.log)||!unique(day.quotes,"id")||!all(day.quotes,quote)||
     !unique(day.scenarios,"id")||!all(day.scenarios,s=>scenario(s)&&versions.has(s.versionId)&&s.chosen.every(id=>day.quotes.some(q=>q.id===id)))||!unique(day.frozen,"id"))fail();
+  if(day.buyout!==undefined&&(!unique(day.buyout,"id")||!all(day.buyout,e=>strings(e,["freeze","quote","time","reference","note"])&&typeof e.void==="boolean"&&int(e.amount)&&e.amount>=0&&
+    day.frozen.some(f=>f.id===e.freeze&&Array.isArray(f.result?.quotes)&&f.result.quotes.some(q=>q.id===e.quote)))))fail();
   for(const f of day.frozen){
     const p=f.publicPart,r=f.result;
     if(f.comparison!==undefined&&!all(f.comparison,v=>v&&str(v.name)&&int(v.base)&&int(v.withAlt)&&all(v.issues,str)&&all(v.awards,str)))fail();
@@ -3594,6 +3597,44 @@ function validateBidDay(day,versions,fail) {
       !dayTotals(r).every(([,v])=>int(v))||r.quoted+r.self+r.allowances+r.adjust!==r.subtotal||r.subtotal+r.markup!==r.base||r.base+r.alternate!==r.withAlt||
       p.base!==r.base||p.alternate!==r.alternate||p.withAlt!==r.withAlt)fail();
   }
+}
+function buyoutRegister(id) {
+  const day=dayData(),f=day.frozen.find(f=>f.id===id),entries=(day.buyout||[]).filter(e=>e.freeze===id);
+  const latest=new Map(entries.map(e=>[e.quote,e]));
+  const rows=f.result.quotes.map(q=>({q,e:latest.get(q.id)}));
+  const committed=rows.filter(row=>row.e && !row.e.void);
+  const booked=committed.reduce((n,{e})=>n+e.amount,0);
+  const carried=committed.reduce((n,{q})=>n+q.price,0);
+  const open=rows.reduce((n,{q})=>n+q.price,0)-carried;
+  const status=(q,e)=>!e||e.void?"Open":e.amount===q.price?"On budget":e.amount<q.price?"Under budget":"Over budget";
+  dialog("Subcontract buyout · "+f.label,'<p>'+esc(f.scenario.name)+' · '+esc(f.version)+'</p>'+
+    dayTable(["Committed cost","Budget on open packages","Savings on committed packages"],[[money(booked),money(open),money(carried-booked)]])+
+    dayTable(["Frozen subcontract quote","Carried","Committed","Status",""],rows.map(({q,e})=>[esc(q.vendor+" r"+q.rev+" · "+q.trade),money(q.price),e&&!e.void?money(e.amount):"—",status(q,e),
+      dayButton(e&&!e.void?"Amend":"Record commitment","data-commit",q.id)]))+
+    '<details><summary>Commitment history ('+entries.length+')</summary>'+entries.map(e=>'<p>'+esc(e.time+" · "+f.result.quotes.find(q=>q.id===e.quote).vendor+" · "+(e.void?"Voided":money(e.amount))+" · "+e.reference+" · "+e.note)+'</p>').join("")+'</details>'+
+    dayButton("Export buyout CSV","id","exportBuyout"));
+  modal.querySelectorAll("[data-commit]").forEach(btn=>btn.onclick=()=>{
+    const q=f.result.quotes.find(q=>q.id===btn.dataset.commit),prior=latest.get(q.id);
+    dialog("Record subcontract commitment",'<form id="buyForm"><p>'+esc(q.vendor+" · "+f.label)+' · Frozen quote '+money(q.price)+'</p>'+
+      dayMoney("Agreed amount including applicable allowances ($)","buyAmount",prior&&!prior.void?prior.amount:q.price)+
+      field("Agreement or purchase order reference","buyRef",prior?.reference||"")+dayText("Decision or correction note","buyNote","",true)+
+      (prior&&!prior.void?'<label class="day-pick"><input type="checkbox" id="voidBuy"><span>Void the commitment and reopen this package</span></label>':"")+
+      '<button class="primary">Save buyout entry</button></form>');
+    $("#buyForm").onsubmit=e=>{
+      e.preventDefault();
+      const reference=$("#buyRef").value.trim(),note=$("#buyNote").value.trim(),isVoid=!!$("#voidBuy")?.checked;
+      if(!reference||!note)return;
+      const amount=isVoid?0:readCents("#buyAmount");
+      const entry={id:uniqueId(),freeze:id,quote:q.id,time:new Date().toISOString(),reference,note,amount,void:isVoid};
+      (day.buyout||=[]).push(entry);modal.close();daySave((isVoid?"Voided":"Recorded")+" commitment · "+f.label+" · "+q.vendor+" · "+reference);
+      buyoutRegister(id);
+    };
+  });
+  $("#exportBuyout").onclick=()=>download("BidsMania-"+f.label+"-private-buyout.csv",[
+    ["Bid revision","Trade","Vendor","Quote revision","Frozen quote USD","Committed USD","Savings USD","Status","Agreement reference"],
+    ...rows.map(({q,e})=>[f.label,q.trade,q.vendor,q.rev,(q.price/100).toFixed(2),e&&!e.void?(e.amount/100).toFixed(2):"",e&&!e.void?((q.price-e.amount)/100).toFixed(2):"",status(q,e),e?.reference||""]),
+    [],["Entry history","Timestamp","Vendor","Action","Amount USD","Reference","Decision"],
+    ...entries.map(e=>[f.label,e.time,f.result.quotes.find(q=>q.id===e.quote).vendor,e.void?"Void":"Commit",(e.amount/100).toFixed(2),e.reference,e.note])]);
 }
 
 const baselineId = "@original";
