@@ -34,6 +34,8 @@ a:focus-visible,summary:focus-visible {outline:3px solid #a53b12;outline-offset:
 .hero h1 em {font-style:normal;color:var(--red)}
 .intro {font-size:clamp(16px,1.38vw,21px);max-width:38ch;line-height:1.43;margin:22px 0}
 .hero-action {font-size:.98rem;padding:12px 18px}
+.hero-actions {display:flex;align-items:center;flex-wrap:wrap;gap:4px 18px}
+.hero-actions a {display:inline-flex;align-items:center;min-height:44px}
 .caption {border-block:1px solid var(--ink);display:flex;justify-content:space-between;gap:12px;padding:9px 0;text-transform:uppercase;letter-spacing:.05em}
 .caption span:last-child {font-weight:400}
 .ledger {padding-block:clamp(42px,5vw,76px)}
@@ -53,7 +55,12 @@ tfoot {font-size:clamp(17px,2.1vw,28px)}
 tfoot th,tfoot td {border-block:2px solid var(--ink);font-weight:700}
 tfoot td:last-child {color:var(--red)}
 details {border-bottom:1px solid var(--rule);padding:10px}
-summary {width:fit-content;cursor:pointer;font-weight:650}
+summary {width:fit-content;min-height:44px;align-content:center;cursor:pointer;font-weight:650}
+.breakdown {margin:0 0 8px;max-width:35rem;font-variant-numeric:tabular-nums}
+.breakdown div {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--rule)}
+.breakdown div:last-child {font-weight:700;border-bottom:0}
+.breakdown small {display:block;font-size:.88em}
+.breakdown dd {margin:0;text-align:right}
 details p {max-width:69ch;margin:8px 0}
 .sources {display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:14px;font-weight:400}
 .sources div {display:flex;gap:16px;flex-wrap:wrap}
