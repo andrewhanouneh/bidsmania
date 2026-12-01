@@ -2895,7 +2895,7 @@ function renderProjectHeader() {
   $("#documents").hidden = $("#handoff").hidden = !project;
   $("#dayNav").hidden = !project;
   $("#reset").hidden = Boolean(project);
-  if (project) $("#documents").textContent = "Addenda (" + project.documents.length + ")";
+  if (project) $("#documents").textContent = "Addenda (" + (project.documents.length+(project.bidDay?.issued.length||0)) + ")";
   $("footer span").textContent = project ? (storageOK ? "BidsMania · Browser workspace" : "Browser storage unavailable") + " · Export a project for handoff." : "BidsMania · Hilliard demo · Illustrative pricing in USD";
 }
 
@@ -3010,7 +3010,9 @@ $("#surface").addEventListener("click", e => {
 
 function showDocuments(message = "") {
   const docs = book.project.documents;
-  dialog("Project addenda",'<div class="project-list">' + docs.map(d =>
+  const issued=book.project.bidDay?.issued||[];
+  const sources=issued.length?'<h3>Issued source documents</h3><ul>'+issued.map(d=>'<li>'+daySource({url:d.url,ref:d.name})+'</li>').join("")+'</ul>':"";
+  dialog("Project addenda",sources+'<div class="project-list">' + docs.map(d =>
     '<button class="project-choice" data-document="' + esc(d.id) + '"><b>' + esc(d.name) + '</b><small>Open PDF</small></button><button class="secondary analyze" data-analyze="' + esc(d.id) + '">Analyze addendum</button>').join("") +
     '</div><form id="uploadDoc"><label class="field"><span>Addendum PDF</span><input required id="pdfFile" type="file" multiple accept="application/pdf,.pdf"></label><p class="minor">Up to 16 MB per PDF and 32 MB per project. Files stay in this browser until you export the project.</p><button class="primary">Attach PDF</button><p id="docError" role="status">' + esc(message) + '</p></form>');
   for (const button of document.querySelectorAll("[data-document]"))
