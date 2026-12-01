@@ -1315,6 +1315,8 @@ function candidates(n) {
 
 function suggestedQty(n, r) {
 
+  if (n.analysis) return r && !n.lastLine && r.id === n.analysis.lineId && r.qty === n.analysis.basis && Number.isFinite(n.analysis.quantity)
+    ? n.analysis.quantity : undefined;
   if (!r || !Number.isFinite(n.suggest) || state.imported || n.lastLine)
 
     return undefined;
@@ -1327,7 +1329,7 @@ function suggestedQty(n, r) {
 
 const match = (n) =>
 
-  state.rows.find((r) => r.id === n.lastLine) || candidates(n)[0];
+  state.rows.find((r) => r.id === n.lastLine) || (n.analysis ? state.rows.find(r=>r.id===n.analysis.lineId) : candidates(n)[0]);
 
 function setTab(t) {
 
@@ -1411,7 +1413,7 @@ function renderReview() {
 
       suggestedQty(n, r) !== undefined
 
-        ? ext(n.suggest, r.rate) - ext(r.qty, r.rate)
+        ? ext(suggestedQty(n,r), r.rate) - ext(r.qty, r.rate)
 
         : null;
 
@@ -1497,7 +1499,7 @@ function renderReview() {
 
     '</p><div class="sourcehead"><b>' +
 
-    (n.exact ? "Source excerpt" : "Source summary") +
+    (n.analysis?.method === "OCR" ? "Scanned excerpt · verify transcription" : n.exact ? "Source excerpt" : "Source summary") +
 
     '</b><button class="link" id="source">View source ↗</button></div><div class="excerpt"><mark>' +
 
@@ -1561,7 +1563,7 @@ function renderReview() {
 
       ? '<span class="minor">If revised to ' +
 
-        n.suggest +
+        suggestedQty(n,r) +
 
         " " +
 
@@ -1624,6 +1626,12 @@ function renderReview() {
 
   );
 
+  if (n.analysis && open) {
+    $(".detail .actions").insertAdjacentHTML("beforeend",'<button class="link" id="correct">Correct suggestion</button><button class="link" id="defer">Defer</button>');
+    $("#correct").onclick=()=>correctSuggestion(n);
+    $("#defer").onclick=()=>decide(n,"Deferred","Deferred for follow-up.");
+    $("#dismiss").textContent="Reject";
+  }
   $("#source").onclick = showSource;
 
   $("#addnote").onclick = addNote;
@@ -2037,7 +2045,7 @@ function revision(n, manual) {
 
           ? n && r === proposed && suggestedQty(n, r) !== undefined
 
-            ? n.suggest
+            ? suggestedQty(n,r)
 
             : r.qty
 
@@ -2120,6 +2128,10 @@ function revision(n, manual) {
     }
 
     const before = ext(r.qty, r.rate);
+    if (book.project) {
+      (state.journal ||= []).push({id:uniqueId(),component:r.id,line:rowIdentity(r),findingId:n?.id || null,
+        beforeQty:r.qty,beforeRate:r.rate,qty,rate});
+    }
 
     r.name = $("#material")?.value.trim() || r.name;
 
@@ -2591,6 +2603,8 @@ function importEstimate() {
       state.rows = rows;
 
       state.baseline = structuredClone(rows);
+      delete state.journal;
+      refreshAnalysisMatches(state);
 
       state.name = file.name;
 
@@ -2655,6 +2669,184 @@ $("#reset").onclick = () => {
 
 };
 
+
+const analysisStop = new Set(("the and for from with into than required provide shall existing proposed new revised total include per scope work change quantity each installed supply install replace remove added floor room only standard including prior final building system project equipment drawing schedule instead base allow cost item must will remaining layout shown").split(" "));
+function scopeWords(text) {
+  return (text.toLowerCase().match(/[a-z][a-z0-9-]+/g) || []).flatMap(word => {
+    const stem = word.replace(/ies$/,"y").replace(/(?:es|s)$/,(s)=>s==="es" && !/(?:ch|sh|x|ss)es$/.test(word) ? "e" : "");
+    return analysisStop.has(word) || analysisStop.has(stem) || stem.length < 3 ? [] : [stem];
+  });
+}
+function componentIndex(rows) {
+  const entries=rows.map(row=>({row,words:new Set(scopeWords(row.name))}));
+  const frequency=new Map();
+  for (const {words} of entries) for(const w of words) frequency.set(w,(frequency.get(w)||0)+1);
+  return function matches(text) {
+    const terms=new Set(scopeWords(text)), ids=new Set(text.toLowerCase().split(/[^a-z0-9_-]+/));
+    return entries.map(({row,words})=>{
+      let weight=0;
+      for(const word of words) if(terms.has(word)) weight+=Math.log(1+rows.length/frequency.get(word));
+      const score=weight/Math.sqrt(Math.max(words.size,1))+(ids.has(row.id.toLowerCase())?15:0);
+      return {row,score};
+    }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+  };
+}
+const numberWords = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
+function priceQuantity(text,row) {
+  if (!row) return;
+  const normalized = text.toLowerCase().replace(/\b[a-z]+\b/g,w=>numberWords.includes(w)?String(numberWords.indexOf(w)):w);
+  if (/\b(?:no change to|count is unchanged|quantity (?:remains|unchanged)|up to|at least|approximately|field verify)\b/.test(normalized)) return;
+  const count = "(\\d+(?:\\.\\d{1,2})?)(?!\\d|\\.\\d)";
+  const unit = row.unit.toLowerCase();
+  const unitPattern = {ea:"(?:ea|each|units?)",lf:"(?:lf|linear feet|linear foot)",sf:"(?:sf|sq\\.? ft|square feet)",sy:"(?:sy|square yards?)",cy:"(?:cy|cubic yards?)"}[unit];
+  const quantityUnit = unit === "ea" ? "[a-z][a-z-]*" : unitPattern;
+  if (!quantityUnit) return;
+  // A numerical specification (voltage, thickness, model number, etc.) is not a takeoff.
+  const unsafe = new RegExp(count+"\\s*(?:v(?:olt)?s?|amps?|mm|inches|psi|gauge|hp|kw|degrees?|percent|%)\\b","i");
+  if (unsafe.test(normalized)) return;
+  const patterns = [
+    new RegExp("\\b(?:now (?:lists|requires)|calls for)\\s+"+count+"\\s+"+quantityUnit+"\\b"),
+    new RegExp("(?<!prior )(?<!previous )(?<!original )(?<!old )\\b(?:quantity|qty|count)(?:\\s+of\\b[^.;]{0,28})?\\s+(?:from\\s+\\d+(?:\\.\\d+)?\\s+to|to|is|of)\\s+"+count),
+    new RegExp("\\bfrom\\s+\\d+(?:\\.\\d+)?\\s+(?:to|up to)\\s+"+count+"(?:[.,;]|\\s+(?:"+quantityUnit+"))"),
+    new RegExp("\\b"+count+"\\s+(?:[a-z-]+\\s+){0,5}(?:in total|total required)\\b"),
+    new RegExp("\\b(?:total(?: quantity)?(?: is| of)?|now (?:lists|requires)|calls for)\\s+"+count+"\\s+"+quantityUnit+"\\b")
+  ];
+  if(unit !== "ea") patterns.push(new RegExp("\\b(?:is|to|of|shall be)\\s+"+count+"\\s*"+unitPattern+"\\b"));
+  for(const pattern of patterns) {
+    const m=normalized.match(pattern); if(m && Number(m[1])<=1000000) return Number(m[1]);
+  }
+  const relative = normalized.match(new RegExp("\\b(add|adds|omit|deduct|subtract)\\s+"+count+"\\s+([^.;]+)"));
+  if (relative && !/\b(?:do not|don't|not to)\b/.test(normalized) &&
+    (unit==="ea" ? /^(?:of the|additional|more|new)\b/.test(relative[3]) || componentIndex([row])(relative[3]).length :
+    new RegExp("^"+unitPattern+"\\b").test(relative[3]))) {
+    const result=row.qty + (/^(add|adds)$/.test(relative[1])?1:-1)*Number(relative[2]);
+    if (result>=0 && result<=1000000) return Math.round(result*100)/100;
+  }
+}
+
+const scopeInstruction = /\b(?:add(?:s|ed|itional)?|delet\w*|omit\w*|deduct\w*|chang(?:e|ed|es)|revis\w*|replac\w*|substitut\w*|supersed\w*|instead of|in lieu of|in place of|provid\w*|furnish\w*|install\w*|include\w*|relocat\w*|extend\w*|increas\w*|reduc\w*|remov\w*|shall|must|supply|carry|allow for|now|no longer|calls for|is required|is to be|is specified|is amended|length is|quantity is|use the|use a)\b/i;
+const nonScope = /^(?:for (?:reference|information)|no (?:change|revision)|(?:the )?(?:pre-?bid|bid opening|bid due|meeting|submission deadline)|acknowledge|refer to previous|unchanged\b)|\b(?:remains? as shown|not adopted|no revision is issued)\b/i;
+function assessPassage(quote,matches) {
+      const ranks=matches(quote);
+      const ambiguous=ranks.length>1 && ranks[1].score>=ranks[0].score*.8;
+      const row=ambiguous?null:ranks[0]?.row;
+      const target=priceQuantity(quote,row);
+      const status=ambiguous?"Multiple possible components":row?(row.rate ? "Suggested match" : "Matched component has no unit price"):"No priced component identified";
+      const review=status + (target!==undefined ? ". Verify the proposed quantity and unit price." : ". Confirm scope and pricing before applying a revision.");
+  return {row,target,review};
+}
+function refreshAnalysisMatches(bid) {
+  const matches=componentIndex(bid.rows);
+  for(const n of bid.notes) if(n.analysis) {
+    const {row,target,review}=assessPassage(n.quote,matches);
+    Object.assign(n.analysis,{lineId:row?.id||"",basis:row?.qty??null,quantity:target??null});
+    n.trade=row?.trade || "Unassigned"; n.review=review;
+  }
+}
+function proposeChanges(pages,doc,rows) {
+  const notes=[];
+  const matches=componentIndex(rows);
+  const seen=new Set();
+  for (const page of pages) for(const source of page.passages) {
+    const clauses=source.split(/(?<=[.;])\s+(?=(?:add|delete|provide|replace|revise|omit|install|furnish|relocate)\b)(?!(?:\w+ )?(?:the pair|these|those|this|it|them|the remaining)\b)/i);
+    for(const quote of clauses) {
+      const header = /\b(?:addendum|bulletin|amendment|revisions?)\s*(?:no\.?\s*)?[#\d]+/i.test(quote) &&
+        !/\b(?:shall|must|provide|replace|install|remove|revise|furnish|increase|reduce|from|to)\b/i.test(quote);
+      if(header || quote.length<12 || !scopeInstruction.test(quote) || nonScope.test(quote)) continue;
+      const {row,target,review}=assessPassage(quote,matches);
+      const fingerprint=[doc.id,page.number,quote.toLowerCase().replace(/\s+/g," ").trim()].join("|");
+      if(seen.has(fingerprint)) continue;
+      seen.add(fingerprint);
+      notes.push({id:uniqueId(),title:quote.length>90?quote.slice(0,87)+"…":quote,trade:row?.trade || "Unassigned",ref:"PDF page "+page.number,
+        quote,review,terms:quote,custom:true,exact:true,state:"Open",documentId:doc.id,page:page.number,
+        analysis:{fingerprint,method:page.method,lineId:row?.id || "",basis:row?.qty ?? null,quantity:target ?? null}});
+    }
+  }
+  return notes;
+}
+
+async function analyzeDocument(docId,button) {
+  const doc=book.project.documents.find(d=>d.id===docId);
+  const status=$("#docError"), version=activeVersion(), startKey=key, stored=lastStored;
+  const stillOpen=()=>modal.open && status.isConnected && key===startKey && version===activeVersion();
+  const controls=[...modal.querySelectorAll("button:not(#close),input")];
+  controls.forEach(el=>el.disabled=true);
+  try {
+    if(location.protocol==="file:") throw Error("Open bidsmania.com to use the PDF and OCR engines.");
+    status.textContent="Loading PDF reader…";
+    const {readAddendum}=await import("./reader.mjs");
+    const blob=await pdfTransaction("readonly",store=>store.get([key,docId]));
+    if(!blob) throw Error("The attached PDF is missing.");
+    const pages=await readAddendum(blob,msg=>status.textContent=msg,stillOpen);
+    if(!stillOpen()) return;
+    if(localStorage.getItem(key)!==stored) throw Error("The bid changed in another tab. Reopen Addenda and try again.");
+    const existing=new Set(state.notes.map(n=>n.analysis?.fingerprint));
+    const notes=proposeChanges(pages,doc,state.rows).filter(n=>!existing.has(n.analysis.fingerprint));
+    const empty=pages.filter(p=>!p.passages.length).map(p=>p.number);
+    if(notes.length) {
+      state.notes.push(...notes);
+      selected=notes[0].id; filter="All trades"; setTab("review");
+      save("Added "+notes.length+" suggestions");
+    }
+    const message=notes.length+" new suggestions from "+pages.length+" pages." +
+      (empty.length?" No readable text on pages "+empty.join(", ")+".":"") +
+      (notes.length?" Close Addenda to review them.":" Review the source for scope the reader may have missed.");
+    status.textContent=message;
+  } catch(e) { if(stillOpen()) status.textContent="Analysis stopped. "+(e.message || "This PDF could not be read."); }
+  finally {controls.forEach(el=>el.disabled=false);}
+}
+
+function correctSuggestion(n) {
+  dialog("Correct suggestion",'<form id="correctForm">'+field("Finding title","correctTitle",n.title)+
+    '<label class="field"><span>Estimate component</span><select id="correctLine"><option value="">Unpriced or uncertain</option>'+
+    state.rows.map(r=>'<option value="'+esc(r.id)+'" '+(r.id===n.analysis.lineId?"selected":"")+'>'+esc(r.id+" · "+r.name)+'</option>').join("")+
+    '</select></label>'+field("Proposed total quantity (optional)","correctQty",n.analysis.quantity??"","number",'min="0" max="1000000" step=".01"')+
+    '<button class="primary">Save correction</button></form>');
+  $("#correctForm").onsubmit=e=>{
+    e.preventDefault();
+    const title=$("#correctTitle").value.trim();if(!title)return;
+    const row=state.rows.find(r=>r.id===$("#correctLine").value);
+    if(n.lastLine && n.lastLine!==row?.id) delete n.lastLine;
+    n.title=title; n.trade=row?.trade || "Unassigned"; n.analysis.lineId=row?.id || "";
+    n.analysis.quantity=row && $("#correctQty").value!==""?$("#correctQty").valueAsNumber:null;
+    n.analysis.basis=row?.qty ?? null; n.review=row?"Reviewer-selected component. Confirm pricing before applying.":"Reviewer flagged this scope for pricing.";
+    filter="All trades";modal.close();save("Suggestion corrected");
+  };
+}
+function changeRegister(left,right) {
+  const leftRows=left?left.bid.rows:right.bid.baseline;
+  const rows=[["From version","To version","Entry","Component","Action or decision","Source","Evidence","Before quantity","After quantity","Before unit price","After unit price","Impact USD"]];
+  const from=left?.label || "Original estimate", to=right.label;
+  const entry=(...values)=>rows.push([from,to,...values]);
+  const accounted=new Map();
+  const prior=new Map((left?.bid.journal || []).map(e=>[e.id,e]));
+  const next=new Map((right.bid.journal || []).map(e=>[e.id,e]));
+  for(const side of [{events:prior,other:next,bid:left?.bid,sign:-1},{events:next,other:prior,bid:right.bid,sign:1}]) {
+    for(const event of side.events.values()) {
+      if(side.other.has(event.id)) continue;
+      const n=side.bid.notes.find(x=>x.id===event.findingId);
+      const delta=side.sign*(ext(event.qty,event.rate)-ext(event.beforeQty,event.beforeRate));
+      accounted.set(event.line,(accounted.get(event.line)||0)+delta);
+      entry(side.sign===1?"Revision":"Reverse prior revision",event.component,n?"Approved finding":"Manual edit",n?sourceLabel(n):"",n?.quote || "",
+        side.sign===1?event.beforeQty:event.qty,side.sign===1?event.qty:event.beforeQty,
+        (side.sign===1?event.beforeRate:event.rate)/100,(side.sign===1?event.rate:event.beforeRate)/100,delta/100);
+    }
+  }
+  for(const diff of diffRows(leftRows,right.bid.rows)) {
+    const r=diff.after || diff.before, id=rowIdentity(r), residual=diff.delta-(accounted.get(id)||0);
+    accounted.delete(id);
+    if(residual || diff.changed && !diff.delta && !(right.bid.journal||[]).some(e=>e.line===id))
+      entry("Estimate difference",r.id,"Imported, manual or prior to tracking","","",diff.before?.qty??"",diff.after?.qty??"",
+        diff.before?diff.before.rate/100:"",diff.after?diff.after.rate/100:"",residual/100);
+  }
+  for(const [line,value] of accounted) if(value)
+    entry("Estimate difference",line,"Component absent on both sides","","","","","","",-value/100);
+  for(const n of right.bid.notes) entry("Review status",n.lastLine || n.analysis?.lineId || "",n.state,sourceLabel(n),n.quote,"","","","",0);
+  const delta=totalRows(right.bid.rows)-totalRows(leftRows);
+  if(rows.slice(1).reduce((sum,r)=>sum+Math.round(r.at(-1)*100),0)!==delta) throw Error("Register does not reconcile.");
+  entry("Total","","Version difference","","","","","","",delta/100);
+  download("BidsMania-change-register.csv",rows);
+}
 
 const projectPrefix = "bidsmania-project-";
 const maxPdfBytes = 16 * 1024 * 1024;
@@ -2747,6 +2939,9 @@ async function pdfTransaction(mode, operation) {
   });
 }
 
+async function pdfDigest(blob) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await blob.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("");
+}
 async function checkedPdf(file) {
   if (!file || file.size > maxPdfBytes || await file.slice(0,5).text() !== "%PDF-")
     throw Error("Choose a PDF of up to 16 MB.");
@@ -2780,34 +2975,56 @@ $("#surface").addEventListener("click", e => {
 function showDocuments(message = "") {
   const docs = book.project.documents;
   dialog("Project addenda",'<div class="project-list">' + docs.map(d =>
-    '<button class="project-choice" data-document="' + esc(d.id) + '"><b>' + esc(d.name) + '</b><small>Open PDF</small></button>').join("") +
-    '</div><form id="uploadDoc"><label class="field"><span>Addendum PDF</span><input required id="pdfFile" type="file" accept="application/pdf,.pdf"></label><p class="minor">Up to 16 MB per PDF and 32 MB per project. Files stay in this browser until you export the project.</p><button class="primary">Attach PDF</button><p id="docError" role="status">' + esc(message) + '</p></form>');
+    '<button class="project-choice" data-document="' + esc(d.id) + '"><b>' + esc(d.name) + '</b><small>Open PDF</small></button><button class="secondary analyze" data-analyze="' + esc(d.id) + '">Analyze addendum</button>').join("") +
+    '</div><form id="uploadDoc"><label class="field"><span>Addendum PDF</span><input required id="pdfFile" type="file" multiple accept="application/pdf,.pdf"></label><p class="minor">Up to 16 MB per PDF and 32 MB per project. Files stay in this browser until you export the project.</p><button class="primary">Attach PDF</button><p id="docError" role="status">' + esc(message) + '</p></form>');
   for (const button of document.querySelectorAll("[data-document]"))
     button.onclick = () => showProjectSource({documentId:button.dataset.document,page:1});
+  for (const button of document.querySelectorAll("[data-analyze]"))
+    button.onclick = () => analyzeDocument(button.dataset.analyze,button);
   $("#uploadDoc").onsubmit = async e => {
     e.preventDefault();
-    const form = e.target, error = $("#docError"), file = $("#pdfFile").files[0], projectKey = key;
+    const form = e.target, error = $("#docError"), files = [...$("#pdfFile").files], projectKey = key, previous = lastStored;
     const submit = form.querySelector("button");
     submit.disabled = true;
-    const docId = uniqueId(), blobKey = [projectKey,docId];
+    const additions = [];
+    const duplicates = [];
     let written = false;
     try {
-      const blob = await checkedPdf(file);
-      if (docs.reduce((n,d) => n + d.size, blob.size) > maxProjectPdfBytes) throw Error("Project PDFs exceed 32 MB.");
-      await pdfTransaction("readwrite",store => store.add(blob,blobKey));
+      const hashes = new Set();
+      let total = docs.reduce((n,d)=>n+d.size,0);
+      for (const d of docs) {
+        if (files.some(f=>f.size===d.size))
+          hashes.add(d.digest || await pdfDigest(await pdfTransaction("readonly", store=>store.get([projectKey,d.id]))));
+      }
+      for (const file of files) {
+        const blob = await checkedPdf(file);
+        const digest = await pdfDigest(blob);
+        if (hashes.has(digest)) { duplicates.push(file.name); continue; }
+        total += blob.size;
+        if (total > maxProjectPdfBytes) throw Error("Project PDFs exceed 32 MB.");
+        hashes.add(digest);
+        additions.push({blob,meta:{id:uniqueId(),name:file.name,size:blob.size,digest}});
+      }
+      if (!additions.length) throw Error("Already attached: " + duplicates.join(", "));
+      await pdfTransaction("readwrite",store => {
+        for (const item of additions) store.add(item.blob,[projectKey,item.meta.id]);
+      });
       written = true;
-      if (!form.isConnected || !modal.open || key !== projectKey || localStorage.getItem(key) !== lastStored)
-        throw Error("The project changed. Open Addenda and attach the PDF again.");
+      if (!form.isConnected || !modal.open || key !== projectKey || localStorage.getItem(key) !== previous)
+        throw Error("The project changed. Open Addenda and attach the PDFs again.");
       const updated = structuredClone(book);
-      updated.project.documents.push({id:docId,name:file.name,size:blob.size});
+      updated.project.documents.push(...additions.map(item=>item.meta));
       const raw = JSON.stringify(updated);
       localStorage.setItem(projectKey,raw);
       written = false;
       loadBook(raw);
       render();
-      showDocuments("Attached " + file.name);
+      showDocuments("Attached " + additions.map(item=>item.meta.name).join(", ") +
+        (duplicates.length ? ". Already attached: " + duplicates.join(", ") : ""));
     } catch (e) {
-      if (written) await pdfTransaction("readwrite",store => store.delete(blobKey)).catch(()=>{});
+      if (written) await pdfTransaction("readwrite",store => {
+        for (const item of additions) store.delete([projectKey,item.meta.id]);
+      }).catch(()=>{});
       error.textContent = e.message;
     } finally { submit.disabled = false; }
   };
@@ -2906,9 +3123,21 @@ function validateArchive(archive) {
     uniqueIds(bid.baseline);
     for (const n of bid.notes) {
       if (![n.title,n.trade,n.ref,n.quote,n.review].every(text) || typeof n.terms !== "string" ||
-          !["Open","Applied","Kept","Dismissed"].includes(n.state) || n.custom !== true ||
+          !["Open","Applied","Kept","Dismissed","Deferred"].includes(n.state) || n.custom !== true ||
           !documents.has(n.documentId) || !Number.isInteger(n.page) || n.page < 1 || n.page > 100000 ||
           (n.lastLine !== undefined && !currentRows.has(n.lastLine)) || n.suggest !== undefined) fail();
+    }
+    if (bid.journal !== undefined) {
+      uniqueIds(bid.journal);
+      for (const e of bid.journal) if (!text(e.line) || !text(e.component) ||
+        ![e.beforeQty,e.qty].every(x=>amount(x,1000000)) ||
+        ![e.beforeRate,e.rate].every(x=>Number.isInteger(x) && amount(x,100000000)) ||
+        (e.findingId !== null && !notes.has(e.findingId))) fail();
+    }
+    for (const n of bid.notes) if (n.analysis !== undefined) {
+      const a=n.analysis;
+      if (!a || !text(a.fingerprint) || !["OCR","PDF text"].includes(a.method) ||
+        typeof a.lineId !== "string" || ![a.quantity,a.basis].every(x=>x===null || amount(x,1000000))) fail();
     }
     for (const rows of [bid.rows,bid.baseline]) {
       for (const r of rows) {
@@ -2939,7 +3168,9 @@ async function restoreProject(file,error) {
       const raw = atob(attachment.data);
       const bytes = Uint8Array.from(raw,c=>c.charCodeAt(0));
       if (bytes.length !== doc.size) throw Error("An attachment has the wrong size.");
-      blobs.push({id:doc.id,blob:await checkedPdf(new Blob([bytes]))});
+      const blob = await checkedPdf(new Blob([bytes]));
+      if(doc.digest && doc.digest !== await pdfDigest(blob)) throw Error("A PDF does not match its backup checksum.");
+      blobs.push({id:doc.id,blob});
     }
     if (!error.isConnected || !modal.open) return;
     if (blobs.length) {
@@ -3124,6 +3355,7 @@ function duplicateVersion() {
     const bid = structuredClone(parent.bid);
     if (original) {
       bid.rows = structuredClone(bid.baseline);
+      delete bid.journal;
       for (const note of bid.notes) {
         note.state = "Open";
         delete note.lastLine;
@@ -3223,6 +3455,10 @@ function renderVersions() {
     '<div class="estimatebar"><h3>Component changes</h3><label class="all-lines"><input type="checkbox" id="showAll"> Include unchanged lines</label></div><div class="tablewrap" id="versionDiff"></div><div class="compare-footer"><span class="minor">Selected bid · <b>' +
     esc(right.label) +
     '</b></span><div><button class="secondary" id="editCompared">Edit this version</button> <button class="primary" id="exportCompared">Export this version</button></div></div></section>';
+  if(book.project) {
+    $("#exportCompared").insertAdjacentHTML("afterend",' <button class="secondary" id="register">Export change register</button>');
+    $("#register").onclick=()=>changeRegister(left,right);
+  }
   function drawRows() {
     const rows = $("#showAll").checked ? diffs : changed;
     $("#versionDiff").innerHTML = rows.length
